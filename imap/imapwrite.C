@@ -58,11 +58,22 @@ int	n;
 		tv.tv_usec=0;
 		/* BUG: if client closes connection BEFORE we flush it, select "stucks"
 		 * until timeout. To workaround this, we should "write" first, and then
-		 * if we get EPIPE connection is already closed. Othervise, try select
+		 * if we get EPIPE connection is already closed. Othervise, try select.
+		 *
+		 * BUG: if read side is slow (often occurs with large emails >10MB on WiFi)
+		 * the pipe fills and returns EAGAIN, unfortunately select() doesn't wait
+		 * until the pipe has enough space for the whole write, so a second EAGAIN
+		 * causes early termination. Workaround by picking out EAGAIN and waiting
+		 * a few uSecs before trying again in outer loop.
 		 */
 		if ((n=write(1, p, s)) <= 0)
 		{
-			if (errno == EPIPE ||
+			if (errno == EAGAIN)
+			{
+				n = 0;
+				usleep(10);
+			}
+			else if (errno == EPIPE ||
 				select(2, 0, &fds, 0, &tv) <= 0 ||
 				!FD_ISSET(1, &fds) ||
 				(n=write(1, p, s)) <= 0)
